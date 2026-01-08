@@ -19,7 +19,7 @@ CLIPBOARD_FILE = PID_DIR / "audio-snipper.clipboard.txt"
 
 parser = argparse.ArgumentParser(description="Quickly record system audio using Pipewire and FFmpeg")
 
-parser.add_argument("--clipboard", "-c", action="store_true", help="")
+parser.add_argument("--clipboard", "-c", action="store_true", help="Record to clipboard instead of to a file")
 parser.add_argument("--directory", "-d", type=str, default=str(Path.home() / "Desktop"), help="Output directory for the audio file")
 parser.add_argument("--prefix", type=str, default="recording", help="Prefix for the the audio file name")
 
