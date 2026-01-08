@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+
+import os
+import argparse
+import random
+import subprocess
+from pathlib import Path
+from time import sleep
+from datetime import datetime
+import tempfile
+from string import ascii_letters
+
+PID_DIR = Path(os.getenv("XDG_RUNTIME_DIR", "/tmp"))
+TMP_DIR = Path(tempfile.gettempdir())
+HOME = Path(os.environ["HOME"]) if os.getenv("HOME", None) else None
+PIDFILE = PID_DIR / "audio-snipper.pid"
+PARECPIDFILE = PID_DIR / "audio-snipper.parec.pid"
+CLIPBOARD_FILE = PID_DIR / "audio-snipper.clipboard.txt"
+
+parser = argparse.ArgumentParser(description="Quickly record system audio using Pipewire and FFmpeg")
+
+parser.add_argument("--clipboard", "-c", action="store_true", help="")
+parser.add_argument("--directory", "-d", type=str, default=str(Path.home() / "Desktop"), help="Output directory for the audio file")
+parser.add_argument("--prefix", type=str, default="recording", help="Prefix for the the audio file name")
+
+
+OUTPUT="$HOME/Desktop/recording-$(date +%Y%m%d-%H%M%S).mp3"
+
+
+def notify_send(title: str, message: str) -> None:
+    subprocess.run(["notify-send", title, message])
+
+def is_pid_alive(pid):
+    p = subprocess.run(["ps", "-p", pid], capture_output=True)
+    return p.returncode == 0
+
+
+def wait(pid) -> None:
+    still_running = is_pid_alive(pid)
+    while still_running:
+        still_running = is_pid_alive(pid)
+        sleep(0.2)
+        print("waiting....")
+
+
+def main():
+    args = parser.parse_args()
+
+    if args.clipboard:
+        output_file = TMP_DIR / f"audio-snipper.{"".join(random.choices(ascii_letters, k=10))}.mp3"
+    else:
+        datetime_str = datetime.now().strftime("+%Y%m%d-%H%M%S")
+        output_file = Path(args.directory) / f"{args.prefix}-{datetime_str}.mp3"
+
+    if PIDFILE.exists():
+        print("Stopping recording...")
+        notify_send("Audio Snipper", "Stopping recording...")
+        sleep(2)
+
+        has_clipboard = CLIPBOARD_FILE.exists()
+        file_path = None
+        if has_clipboard:
+            with open(CLIPBOARD_FILE) as f:
+                file_path = Path(f.read().strip())
+
+        with open(PIDFILE) as f:
+            PID = f.read().strip()
+        with open(PARECPIDFILE) as f:
+            PARECPID = f.read().strip()
+        print(PID, PARECPID)
+
+        if is_pid_alive(PARECPID):
+            p = subprocess.run(["kill", PARECPID])
+            print("waiting...")
+            wait(PARECPID)
+            wait(PID)
+
+            if has_clipboard:
+                subprocess.run(["xclip", "-selection", "clipboard", "-t", "audio/mpeg", "-i", file_path])
+                os.remove(file_path)
+                os.remove(CLIPBOARD_FILE)
+                print("Recording stopped. File copied to clipboard.")
+                notify_send("Audio Recording", "Recording stopped and copied to clipboard.")
+            else:
+                print("Recording stopped. File saved.")
+                notify_send("Audio Recording", "Recording stopped and saved.")
+        os.remove(PIDFILE)
+        os.remove(PARECPIDFILE)
+    else:
+        p = subprocess.run(["pactl", "info"], capture_output=True, encoding="utf-8")
+        pactl_info = p.stdout
+
+        # Extract the sink
+        sink = None
+        for line in pactl_info.split("\n"):
+            if not line.startswith("Default Sink"):
+                continue
+            sink = line.removeprefix("Default Sink: ").strip()
+
+        if not sink:
+            notify_send("Audio Recording Error", "Could not find default sink")
+            exit()
+
+        notify_send("Audio Recording", "Recording started...")
+
+        if args.clipboard:
+            print(output_file)
+            print("Starting recording to clipboard.")
+        else:
+            print("Starting recording.")
+        print(PIDFILE)
+        subprocess.run(f"""
+            (parec --format=s16le --rate=44100 --device="{sink}.monitor" & echo $! > "{PARECPIDFILE}"; wait) | \
+            ffmpeg -f s16le -ar 44100 -ac 2 -i - "{output_file}" 2>/dev/null & echo $! > "{PIDFILE}"
+        """, shell=True)
+        if args.clipboard:
+            with open(CLIPBOARD_FILE, "w") as f:
+                f.write(str(output_file))
+
+
+if __name__ == '__main__':
+    main()
+
