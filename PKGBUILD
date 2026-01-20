@@ -1,5 +1,5 @@
 pkgname=audio-snipper
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="Record a snippet of system audio with Pipewire and FFmpeg"
 depends=("ffmpeg" "pipewire" "xclip")

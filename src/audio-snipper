@@ -20,11 +20,9 @@ CLIPBOARD_FILE = PID_DIR / "audio-snipper.clipboard.txt"
 parser = argparse.ArgumentParser(description="Quickly record system audio using Pipewire and FFmpeg")
 
 parser.add_argument("--clipboard", "-c", action="store_true", help="Record to clipboard instead of to a file")
+parser.add_argument("--clipboard-path", action="store_true", help="Copy the file path to clipboard after saving")
 parser.add_argument("--directory", "-d", type=str, default=str(Path.home() / "Desktop"), help="Output directory for the audio file")
 parser.add_argument("--prefix", type=str, default="recording", help="Prefix for the the audio file name")
-
-
-OUTPUT="$HOME/Desktop/recording-$(date +%Y%m%d-%H%M%S).mp3"
 
 
 def notify_send(title: str, message: str) -> None:
@@ -40,7 +38,6 @@ def wait(pid) -> None:
     while still_running:
         still_running = is_pid_alive(pid)
         sleep(0.2)
-        print("waiting....")
 
 
 def main():
@@ -62,6 +59,7 @@ def main():
         if has_clipboard:
             with open(CLIPBOARD_FILE) as f:
                 file_path = Path(f.read().strip())
+        print(file_path)
 
         with open(PIDFILE) as f:
             PID = f.read().strip()
@@ -71,11 +69,10 @@ def main():
 
         if is_pid_alive(PARECPID):
             p = subprocess.run(["kill", PARECPID])
-            print("waiting...")
             wait(PARECPID)
             wait(PID)
 
-            if has_clipboard:
+            if has_clipboard and args.clipboard:
                 subprocess.run(["xclip", "-selection", "clipboard", "-t", "audio/mpeg", "-i", file_path])
                 os.remove(file_path)
                 os.remove(CLIPBOARD_FILE)
@@ -83,7 +80,13 @@ def main():
                 notify_send("Audio Recording", "Recording stopped and copied to clipboard.")
             else:
                 print("Recording stopped. File saved.")
-                notify_send("Audio Recording", "Recording stopped and saved.")
+                if args.clipboard_path and has_clipboard:
+                    subprocess.run(["xclip", "-selection", "clipboard"], input=f"file://{file_path}", encoding="utf-8")
+                    print("Path copied to clipboard")
+                    notify_send("Audio Recording", "Recording stopped and saved, path copied to clipboard.")
+                else:
+                    print("Recording stopped. File saved.")
+                    notify_send("Audio Recording", "Recording stopped and saved.")
         os.remove(PIDFILE)
         os.remove(PARECPIDFILE)
     else:
@@ -113,7 +116,7 @@ def main():
             (parec --format=s16le --rate=44100 --device="{sink}.monitor" & echo $! > "{PARECPIDFILE}"; wait) | \
             ffmpeg -f s16le -ar 44100 -ac 2 -i - "{output_file}" 2>/dev/null & echo $! > "{PIDFILE}"
         """, shell=True)
-        if args.clipboard:
+        if args.clipboard or args.clipboard_path:
             with open(CLIPBOARD_FILE, "w") as f:
                 f.write(str(output_file))
 
